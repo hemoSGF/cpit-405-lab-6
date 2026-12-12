@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab 6 — Like &amp; Dislike</title>
+<style>
+  :root{color-scheme:light;--ink:#17212b;--muted:#64748b;--line:#e2e8f0;--blue:#2563eb;--blue-soft:#eff6ff;--green:#14804a;--red:#c2413a}
+  *{box-sizing:border-box}body{margin:0;min-height:100vh;background:linear-gradient(145deg,#f1f6ff,#f8fafc 48%,#edf7f3);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;padding:24px}
+  .card{width:min(100%,620px);background:#fff;border:1px solid #e7edf4;border-radius:24px;padding:clamp(24px,5vw,42px);box-shadow:0 20px 60px #1e3a5f14}
+  .eyebrow{margin:0 0 8px;color:var(--blue);font-weight:750;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase}h1{font-size:clamp(1.8rem,5vw,2.35rem);line-height:1.15;margin:0 0 10px;letter-spacing:-.04em}.intro{margin:0;color:var(--muted)}
+  .vote-row{display:flex;gap:14px;margin:28px 0 14px}.vote{flex:1;display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font:inherit;font-weight:700;cursor:pointer;transition:transform .16s,background .16s,border-color .16s}.vote:hover:not(:disabled){transform:translateY(-2px);border-color:#93b4f8;background:var(--blue-soft)}.vote:active:not(:disabled){transform:scale(.98)}.vote:disabled{opacity:.55;cursor:not-allowed}.vote.selected{border-color:#93b4f8;background:var(--blue-soft);color:var(--blue)}.count{min-width:1.5em;padding:2px 7px;border-radius:999px;background:#f1f5f9;text-align:center;font-variant-numeric:tabular-nums}.vote.selected .count{background:#dbeafe}
+  .status{min-height:24px;margin:0 0 28px;color:var(--muted);font-size:.9rem}.section-title{margin:0 0 12px;font-size:1.12rem;letter-spacing:-.02em}.comment-form{display:flex;gap:10px}.comment-input{min-width:0;flex:1;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;outline:none}.comment-input:focus{border-color:#7aa2f7;box-shadow:0 0 0 3px #2563eb18}.primary,.reset{border:0;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer;transition:background .15s,transform .15s}.primary{background:var(--blue);color:white}.primary:hover:not(:disabled){background:#1d4ed8}.primary:disabled{opacity:.5;cursor:not-allowed}.comment-list{display:grid;gap:10px;margin:16px 0 0;padding:0;list-style:none}.comment{padding:12px 14px;border:1px solid var(--line);border-radius:12px;color:#334155;overflow-wrap:anywhere}.empty{padding:14px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:.92rem}.footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}.footnote{margin:0;color:var(--muted);font-size:.82rem}.reset{background:#fff1f0;color:var(--red)}.reset:hover{background:#ffe2df}.notice{min-height:20px;margin:12px 0 0;color:var(--green);font-size:.88rem}
+  @media(max-width:480px){body{padding:14px}.card{border-radius:18px}.vote-row{gap:9px}.vote{padding:12px 8px;font-size:.94rem}.comment-form{flex-direction:column}.primary{width:100%}.footer{align-items:flex-start;flex-direction:column-reverse}.reset{width:100%}}
+</style>
+</head>
+<body>
+<main class="card">
+  <p class="eyebrow">CPIT-405 · Lab 06</p>
+  <h1>What do you think?</h1>
+  <p class="intro">Choose an option and leave a comment. Your choices are saved in this browser.</p>
+  <div class="vote-row" aria-label="Vote">
+    <button class="vote" id="likeButton" type="button" aria-label="Like"><span aria-hidden="true">👍</span> Like <span class="count" id="likeCount">0</span></button>
+    <button class="vote" id="dislikeButton" type="button" aria-label="Dislike"><span aria-hidden="true">👎</span> Dislike <span class="count" id="dislikeCount">0</span></button>
+  </div>
+  <p class="status" id="voteStatus" aria-live="polite">You have not voted yet.</p>
+  <section aria-labelledby="commentsHeading">
+    <h2 class="section-title" id="commentsHeading">Comments</h2>
+    <form class="comment-form" id="commentForm">
+      <label for="commentInput" hidden>Your comment</label>
+      <input class="comment-input" id="commentInput" type="text" maxlength="300" placeholder="Write a comment…" autocomplete="off" required>
+      <button class="primary" id="commentButton" type="submit">Post comment</button>
+    </form>
+    <ul class="comment-list" id="commentList" aria-live="polite"></ul>
+  </section>
+  <p class="notice" id="notice" aria-live="polite"></p>
+  <footer class="footer"><p class="footnote">One vote and one comment per browser. Reset clears this browser’s saved activity.</p><button class="reset" id="resetButton" type="button">Reset activity</button></footer>
+</main>
+<script>
+(() => {
+  'use strict';
+  const COOKIE_DAYS = 365;
+  const cookieNames = { likes: 'lab6_likes', dislikes: 'lab6_dislikes', vote: 'lab6_vote', comments: 'lab6_comments' };
+  const byId = id => document.getElementById(id);
+  const readCookie = name => {
+    const prefix = encodeURIComponent(name) + '=';
+    const item = document.cookie.split('; ').find(part => part.startsWith(prefix));
+    return item ? decodeURIComponent(item.slice(prefix.length)) : null;
+  };
+  const writeCookie = (name, value) => {
+    const expires = new Date(Date.now() + COOKIE_DAYS * 864e5).toUTCString();
+    document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+  };
+  const deleteCookie = name => {
+    document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
+  };
+  const readCount = name => {
+    const value = Number.parseInt(readCookie(name) || '0', 10);
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  };
+  let likes = readCount(cookieNames.likes);
+  let dislikes = readCount(cookieNames.dislikes);
+  let vote = readCookie(cookieNames.vote);
+  let comments;
+  try {
+    const saved = JSON.parse(readCookie(cookieNames.comments) || '[]');
+    comments = Array.isArray(saved) ? saved.filter(item => typeof item === 'string') : [];
+  } catch { comments = []; }
+
+  const render = () => {
+    byId('likeCount').textContent = likes;
+    byId('dislikeCount').textContent = dislikes;
+    const hasVoted = vote === 'like' || vote === 'dislike';
+    byId('likeButton').disabled = hasVoted;
+    byId('dislikeButton').disabled = hasVoted;
+    byId('likeButton').classList.toggle('selected', vote === 'like');
+    byId('dislikeButton').classList.toggle('selected', vote === 'dislike');
+    byId('voteStatus').textContent = hasVoted ? `You voted ${vote === 'like' ? 'Like' : 'Dislike'}. Reset activity to vote again.` : 'You have not voted yet.';
+    byId('commentInput').disabled = comments.length > 0;
+    byId('commentButton').disabled = comments.length > 0;
+    byId('commentInput').placeholder = comments.length > 0 ? 'You have already commented' : 'Write a comment…';
+    const list = byId('commentList');
+    list.replaceChildren();
+    if (!comments.length) {
+      const empty = document.createElement('li'); empty.className = 'empty'; empty.textContent = 'No comments yet. Be the first to share a thought.'; list.append(empty);
+    } else {
+      comments.forEach(text => { const item = document.createElement('li'); item.className = 'comment'; item.textContent = text; list.append(item); });
+    }
+  };
+  const castVote = choice => {
+    if (vote) return;
+    vote = choice;
+    if (choice === 'like') likes += 1; else dislikes += 1;
+    writeCookie(cookieNames.vote, vote);
+    writeCookie(cookieNames.likes, likes);
+    writeCookie(cookieNames.dislikes, dislikes);
+    render();
+  };
+  byId('likeButton').addEventListener('click', () => castVote('like'));
+  byId('dislikeButton').addEventListener('click', () => castVote('dislike'));
+  byId('commentForm').addEventListener('submit', event => {
+    event.preventDefault();
+    if (comments.length) return;
+    const input = byId('commentInput');
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    comments.push(text);
+    writeCookie(cookieNames.comments, JSON.stringify(comments));
+    input.value = '';
+    render();
+  });
+  byId('resetButton').addEventListener('click', () => {
+    Object.values(cookieNames).forEach(deleteCookie);
+    likes = 0; dislikes = 0; vote = null; comments = [];
+    byId('notice').textContent = 'Your vote and comments have been reset. You can participate again.';
+    render();
+    window.setTimeout(() => { byId('notice').textContent = ''; }, 4000);
+  });
+  render();
+})();
+</script>
+</body>
+</html>
